@@ -1,0 +1,79 @@
+import discord
+import os
+from google import genai
+import asyncio
+
+DISCORD_TOKEN = "디스코드 토큰"
+channel_id = '채널 id' #채널에 오른쪽 버튼 누르면 보입니다.
+client = genai.Client(api_key="Gemini api key")
+
+history_messages = [{"role": "system", "content": "너는 똑똑한 helper"}]
+
+
+# 파일에 대화 기록을 추가하는 함수
+def save_chat_to_file(user_message, model_response):
+    with open("chat_history.txt", "a", encoding="utf-8") as file:
+        file.write(f"User: {user_message}\n")
+        file.write(f"Model: {model_response}\n")
+        file.write("----\n")
+
+# 파일에서 대화 기록을 불러와 리스트 형태로 반환하는 함수
+def load_chat_from_file():
+    history = []
+    try:
+        with open("chat_history.txt", "r", encoding="utf-8") as file:
+            lines = file.readlines()
+            for i in range(0, len(lines), 3):
+                if lines[i].startswith("User:"):
+                    user_text = lines[i].replace("User: ", "").strip()
+                    model_text = lines[i+1].replace("Model: ", "").strip()
+                    history.append({'role': 'user', 'parts': [{'text': user_text}]})
+                    history.append({'role': 'model', 'parts': [{'text': model_text}]})
+        return history
+    except FileNotFoundError:
+        return []
+    
+# 프로그램 시작
+print("대화 기록을 불러오는 중...")
+chat_history = load_chat_from_file()
+# Gemini 모델 초기화 및 대화 시작
+chat = client.chats.create(history=chat_history,model="gemini-2.5-flash")
+
+class MyClient(discord.Client):
+    async def on_ready(self):
+        print(f'Logged on as {self.user}!')
+        channel = client.get_channel(int(channel_id))
+        await channel.send("시스템이 작동되었습니다. 무엇이든 물어보세요!")
+
+    async def on_message(self, message):
+        if str(message.channel.id) != str(channel_id):
+            return    
+
+        if message.author == client.user:
+            #봇자신이 보낸건 처리하지 않기
+            print(f'Message from me {message.author}: {message.content}')  
+
+            return
+
+        # Gemini 모델에 메시지 전송
+        try:
+            answer = chat.send_message(message.content)
+        
+            #실제 질문 답변
+            print(message.content)
+            print(answer.text)
+        
+            await message.channel.send(answer.text)
+
+            # 대화 기록을 파일에 저장
+            save_chat_to_file(message.content, answer.text)
+
+        except Exception as e:
+            print(f"오류가 발생했습니다: {e}")       
+                   
+
+intents = discord.Intents.default()
+intents.message_content = True
+
+client = MyClient(intents=intents)
+client.run(DISCORD_TOKEN)
